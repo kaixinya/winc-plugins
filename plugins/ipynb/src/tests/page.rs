@@ -659,3 +659,73 @@ fn a_variable_probe_cannot_finish_a_cell_or_split_run_all() {
     let page = &server.pages[&4];
     assert_eq!(page.prompt(page.book().cell("x").unwrap()), "1");
 }
+
+/// A code cell whose saved stdout has `lines` lines, as after several print calls.
+fn printed_notebook(lines: usize) -> String {
+    let text: String = (1..=lines).map(|i| format!("row {i}\n")).collect();
+    json!({
+        "nbformat": 4,
+        "metadata": {},
+        "nbformat_minor": 5,
+        "cells": [{
+            "id": "x",
+            "metadata": {},
+            "cell_type": "code",
+            "outputs": [{"output_type": "stream", "name": "stdout", "text": [text]}],
+            "source": "print(...)",
+            "execution_count": 4
+        }]
+    })
+    .to_string()
+}
+
+/// The box that limits the output height to a fixed number of pixels.
+fn max_height_region(node: &Value) -> Option<&Value> {
+    if node["type"] == "box" && node["maxHeight"].is_number() {
+        return Some(node);
+    }
+    node["children"].as_array()?.iter().find_map(max_height_region)
+}
+
+/// The height reserved for an output must cover what Winc renders at the user's UI font size.
+/// Winc 0.4.0 renders monospace rich text at `round(ui_size * 0.85 * 1.45)` pixels a line; the
+/// default UI size is 13 and can be changed in the settings.
+#[test]
+fn output_height_covers_the_rendered_lines_at_any_ui_font_size() {
+    let mut page = page(&printed_notebook(4));
+    let (mut env, _) = env();
+    page.show(&mut env, 0, true, false, None).unwrap();
+    let output = page.output(&mut env, "x");
+    let region = max_height_region(&output).expect("output region with maxHeight");
+    let height = region["maxHeight"].as_i64().expect("maxHeight is an integer");
+    let mut short = Vec::new();
+    for ui in [13, 14, 16, 18, 20, 24] {
+        let line = (ui as f32 * 0.85 * 1.45).round() as i64;
+        let rendered = line * 4;
+        if height < rendered {
+            short.push(format!(
+                "UI font size {ui}: maxHeight {height}px < rendered {rendered}px ({line}px x 4 lines)"
+            ));
+        }
+    }
+    assert!(
+        short.is_empty(),
+        "the reserved output height only fits the default UI font size:\n{}",
+        short.join("\n")
+    );
+}
+
+/// A finished cell with stdout output must not stay anchored to the bottom: when the region is
+/// shorter than the output, anchoring hides the first lines instead of the tail.
+#[test]
+fn finished_stream_output_is_not_anchored_to_the_bottom() {
+    let mut page = page(&printed_notebook(4));
+    let (mut env, _) = env();
+    page.show(&mut env, 0, true, false, None).unwrap();
+    let output = page.output(&mut env, "x");
+    let region = max_height_region(&output).expect("output region with maxHeight");
+    assert!(
+        region.get("anchor").is_none(),
+        "a finished cell still anchors its output to the end: {region}"
+    );
+}
