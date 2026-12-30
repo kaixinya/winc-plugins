@@ -10,6 +10,7 @@ use crate::cell::KINDS;
 use crate::env::Env;
 use crate::lang::{thousands, tr, trf};
 use crate::measure;
+use crate::measure::Metrics;
 use crate::native::{Limit, Native, NodeExt, Res, align, boxed, button, size, text};
 use crate::nodes::{Node, Span, Text};
 use crate::outputs::{LOADER_MIMES, RenderContext, render_markdown_cell, render_output};
@@ -30,6 +31,9 @@ const NUMBER: i64 = 16;
 const GAP: i64 = 8;
 /// 输出两侧的两列与三列之间的空隙之和（逻辑像素）。
 const MARGINS: i64 = GUTTER + SIDE + 2 * GAP;
+/// 输出区域采用 Winc 的 `surface` 样式：上下各 8px、左右各 10px 内边距。
+const SURFACE_PAD: f64 = 16.0;
+const SURFACE_INSET: f64 = 20.0;
 /// 页面内容一栏在第一次绘制之前和之后的最大宽度（逻辑像素）。
 const UNDRAWN: f64 = 720.0;
 const WIDE: f64 = 1200.0;
@@ -941,7 +945,7 @@ impl Page {
         }
         let mut card = boxed(Vec::new())
             .with("id", self.name(key, "cell"))
-            .with("gap", 6);
+            .with("gap", 10);
         let body = if !editable(&kind, &source) {
             boxed(vec![
                 text(tr("sourceLimit")).with("tone", "warning"),
@@ -1208,7 +1212,8 @@ impl Page {
                 }
             }
         }
-        let need = measure::column(&children, self.column()) + hidden as f64 * 16.0;
+        let need = measure::column(&children, self.output_column(), &env.metrics)
+            + hidden as f64 * env.metrics.mono_line;
         let node = boxed(children)
             .with("id", self.name(key, "tail"))
             .with("gap", 0);
@@ -1225,13 +1230,19 @@ impl Page {
         (width - MARGINS as f64).max(160.0)
     }
 
+    /// 输出区域内部可放内容的宽度，已扣除 `surface` 样式的左右内边距。
+    fn output_column(&self) -> f64 {
+        (self.column() - SURFACE_INSET).max(64.0)
+    }
+
     /// 采用页面内容一栏的新宽度，重绘因此放不下或重新放得下的输出。
-    pub fn set_width(&mut self, width: f64) {
-        let before = self.column();
+    pub fn set_width(&mut self, width: f64, metrics: &Metrics) {
+        let before = self.column() - SURFACE_INSET;
         self.width = width;
-        let after = self.column();
+        let after = self.column() - SURFACE_INSET;
         let clipped = |key: &str, nodes: &[Value], column: f64| {
-            measure::column(nodes, column).ceil() as i64 > self.row_height(key)
+            (measure::column(nodes, column, metrics) + SURFACE_PAD).ceil() as i64
+                > self.row_height(key)
         };
         let keys = self
             .native
@@ -1240,6 +1251,28 @@ impl Page {
             .map(|(key, _)| key.clone())
             .collect();
         self.changed(keys);
+    }
+
+    /// 界面字号或行高变化后，丢弃按旧度量算出的输出高度并重绘当前页面。
+    /// 正在运行的单元格保留当前高度，等它们结束后再按新度量计算。
+    pub fn retune_fonts(&mut self, env: &mut Env) {
+        let keys: Vec<String> = self
+            .book()
+            .cells
+            .iter()
+            .map(|cell| cell.key.clone())
+            .filter(|key| !self.session.running.contains(key))
+            .collect();
+        for key in keys {
+            self.heights.remove(&key);
+            self.asked.remove(&key);
+            self.growing.remove(&key);
+            self.opening.remove(&key);
+            self.grown.remove(&key);
+            self.tails.remove(&key);
+        }
+        let start = self.start;
+        self.show_or_fail(env, start, false, None);
     }
 
     /// 单元格输出一行的高度。
@@ -1311,11 +1344,12 @@ impl Page {
             let height = self.empty_marker_height(key);
             return row(vec![self.marker(key, height)]).with("id", id);
         }
-        let column = self.column();
+        let inner = self.output_column();
+        let metrics = &env.metrics;
         let mut need = need;
         if asking {
             let input = self.input_node();
-            let room = measure::height(&input, column);
+            let room = measure::height(&input, inner, metrics);
             need += room + measure::GAP;
             children.push(input);
             // 输入框始终完整可见，回答之后区域保持这个高度。
@@ -1331,15 +1365,17 @@ impl Page {
         let height = self.reserve(key, need, stream);
         let clipped = need.ceil() as i64 > height;
         if clipped {
+            let limit = (height as f64 - SURFACE_PAD).max(1.0);
             for node in &mut children {
-                measure::fit(node, column, height as f64);
+                measure::fit(node, inner, limit);
             }
         }
         let mut region = boxed(children)
             .with("id", self.name(key, "history"))
             .with("gap", measure::GAP)
-            .with("maxHeight", height);
-        if stream || asking {
+            .with("maxHeight", height)
+            .with("style", "surface");
+        if (stream && self.session.running.contains(key)) || asking {
             region.set("anchor", "end");
         }
         let mut nodes = vec![self.marker(key, height), region];
@@ -1499,18 +1535,18 @@ impl Page {
         let (top, end) = self.output_controls(key, hidden, start, end < count);
         align(&mut nodes);
         let mut children: Vec<Value> = top.into_iter().chain(nodes).chain(end).collect();
-        let mut need = measure::column(&children, self.column());
+        let mut need = measure::column(&children, self.output_column(), &env.metrics);
         if streaming && let Some(item) = &last_item {
             let (tail, room) = self.stream_tail(env, key, item);
             if let Some(id) = collector {
                 let layout = self.session.collectors.get(id).map_or(0, |c| c.layout);
                 self.tails
-                    .insert(key.to_owned(), ((id, count, start, layout), need));
+                    .insert(key.to_owned(), ((id, count, start, layout), need + SURFACE_PAD));
             }
             children.push(tail);
             need += room;
         }
-        (children, stream, need)
+        (children, stream, need + SURFACE_PAD)
     }
 
     /// 重绘单元格的输出区域。
