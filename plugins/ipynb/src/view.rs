@@ -1374,7 +1374,8 @@ impl Page {
             .with("id", self.name(key, "history"))
             .with("gap", measure::GAP)
             .with("maxHeight", height)
-            .with("style", "surface");
+            .with("style", "surface")
+            .with("scroll", "contain");
         if (stream && self.session.running.contains(key)) || asking {
             region.set("anchor", "end");
         }

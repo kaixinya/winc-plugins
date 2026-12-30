@@ -700,6 +700,7 @@ fn output_region_follows_page_font_metrics_and_uses_surface_style() {
     let nodes = rec.last_render();
     let region = find(&nodes, &id).expect("the output region is rendered");
     assert_eq!(region["style"], "surface");
+    assert_eq!(region["scroll"], "contain");
     // 4 行 × 22px，加上 surface 上下各 8px 的内边距。
     assert_eq!(region["maxHeight"], 104);
     assert!(region.get("anchor").is_none());
