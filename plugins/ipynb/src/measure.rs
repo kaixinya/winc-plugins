@@ -406,7 +406,10 @@ fn height_in(node: &Value, width: f64, row: f64, m: &Metrics) -> f64 {
             }
         }
         "code" => {
-            lines(node["text"].as_str().unwrap_or_default(), width / m.mono_char) * m.mono_line
+            lines(
+                node["text"].as_str().unwrap_or_default(),
+                width / m.mono_char,
+            ) * m.mono_line
                 + 26.0
         }
         "markdown" => markdown(node["source"].as_str().unwrap_or_default(), width, m),

@@ -1540,8 +1540,10 @@ impl Page {
             let (tail, room) = self.stream_tail(env, key, item);
             if let Some(id) = collector {
                 let layout = self.session.collectors.get(id).map_or(0, |c| c.layout);
-                self.tails
-                    .insert(key.to_owned(), ((id, count, start, layout), need + SURFACE_PAD));
+                self.tails.insert(
+                    key.to_owned(),
+                    ((id, count, start, layout), need + SURFACE_PAD),
+                );
             }
             children.push(tail);
             need += room;
