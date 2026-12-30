@@ -731,7 +731,8 @@ fn appearance_change_recomputes_the_output_height() {
     let mut page = page(&raw);
     page.show(&mut env, 0, true, false, None).unwrap();
     let id = page.name("c", "history");
-    let before = find(&rec.last_render(), &id).expect("the output region is rendered");
+    let nodes = rec.last_render();
+    let before = find(&nodes, &id).expect("the output region is rendered");
     assert_eq!(before["style"], "surface");
     // 默认界面字号 13：4 × 16px，加上 surface 上下各 8px 的内边距。
     assert_eq!(before["maxHeight"], 80);
