@@ -377,6 +377,12 @@ impl Page {
             }
         });
         let session = crate::session::Session::new(location.path.as_deref().map(folder_of));
+        let folded: HashSet<String> = book
+            .cells
+            .iter()
+            .filter(|cell| cell.kind == "code" && cell.source_hidden())
+            .map(|cell| cell.key.clone())
+            .collect();
         Self {
             tab,
             location,
@@ -413,7 +419,7 @@ impl Page {
             near_end: false,
             visible: Visible::default(),
             editing: HashSet::new(),
-            folded: HashSet::new(),
+            folded,
             groups: HashMap::new(),
             expanded: HashSet::new(),
             removed: Vec::new(),
@@ -1093,8 +1099,12 @@ impl Page {
                 self.confirmation = None;
                 let index = index.min(self.book().cells.len());
                 let key = kept.cell.key.clone();
+                let hidden = kept.cell.kind == "code" && kept.cell.source_hidden();
                 let _ = self.book_mut().restore_cell(index, kept.cell.clone());
                 self.attach(*kept);
+                if hidden {
+                    self.folded.insert(key.clone());
+                }
                 let start = self.start;
                 self.show_or_fail(env, start, false, Some(index));
                 self.go(key, false);
@@ -1189,6 +1199,7 @@ impl Page {
             self.confirmation = None;
             self.session.forget(key);
             self.forget_region(key);
+            self.book_mut().set_source_hidden(key, false);
             let _ = self.book_mut().set_kind(key, kind);
             self.editing.insert(key.to_owned());
             self.folded.remove(key);
@@ -1320,10 +1331,6 @@ impl Page {
                     .collect();
                 self.run(env, &cells, false, true);
             }
-            "edit" if self.folded.contains(key) => {
-                self.fold_code(env, key, false);
-                self.go(key.to_owned(), true);
-            }
             "edit" | "preview" => {
                 if action == "edit" {
                     self.editing.insert(key.to_owned());
@@ -1335,7 +1342,13 @@ impl Page {
                     self.go(key.to_owned(), true);
                 }
             }
-            "foldCode" | "unfoldCode" => self.fold_code(env, key, action == "foldCode"),
+            "foldCode" | "unfoldCode" => {
+                let folded = action == "foldCode";
+                self.fold_code(env, key, folded);
+                if !folded {
+                    self.go(key.to_owned(), true);
+                }
+            }
             "copy" => {
                 let outputs: Vec<Value> = {
                     let Self { session, doc, .. } = self;

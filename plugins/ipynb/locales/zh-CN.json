@@ -117,7 +117,7 @@
   "addMarkdown": "Markdown",
   "showText": "显示隐藏的 {count:,} 行",
   "foldText": "隐藏 {count:,} 行",
-  "foldedCode": "{line}  ·  共 {count} 行，已收起",
+  "foldedCode": "{line}  ·  共 {count} 行",
   "copy": "复制输出",
   "copied": "已复制输出。",
   "noClipboard": "未找到系统剪贴板工具。",

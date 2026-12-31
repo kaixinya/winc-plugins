@@ -778,18 +778,15 @@ impl Page {
             .find(|line| !line.trim().is_empty())
             .unwrap_or_default()
             .trim();
-        let mut line = util::head(first, 100).to_owned();
-        if util::chars(first) > 100 {
+        let mut line = util::head(first, 60).to_owned();
+        if util::chars(first) > 60 {
             line.push('…');
         }
-        trf(
-            "foldedCode",
-            &[("line", &line), ("count", &count)],
-        )
+        trf("foldedCode", &[("line", &line), ("count", &count)])
     }
 
     /// 收起或展开代码单元格的源码；收起时保留输出，不可编辑的源码本就没有编辑器。
-    fn fold_code(&mut self, env: &mut Env, key: &str, folded: bool) {
+    pub fn fold_code(&mut self, env: &mut Env, key: &str, folded: bool) {
         let editable_code = self
             .book()
             .cell(key)
@@ -801,6 +798,7 @@ impl Page {
                 self.editors += 1;
             }
         }
+        self.book_mut().set_source_hidden(key, folded);
         if folded {
             self.editing.remove(key);
             self.folded.insert(key.to_owned());
@@ -1008,16 +1006,15 @@ impl Page {
             .with("id", self.name(key, "cell"))
             .with("gap", 10);
         let body = if kind == "code" && self.folded.contains(key) {
-            let id = self.name(key, "folded");
-            self.actions
-                .insert(id.clone(), ("activate".to_owned(), key.to_owned()));
-            boxed(vec![
+            let id = self.control(key, "unfoldCode");
+            row(vec![
+                button(&id, tr("unfoldCode"))
+                    .with("compact", true)
+                    .with("subtle", true),
                 text(&self.folded_label(&source))
                     .with("mono", true)
                     .with("muted", true),
             ])
-            .with("id", id)
-            .with("activate", true)
         } else if !editable(&kind, &source) {
             boxed(vec![
                 text(tr("sourceLimit")).with("tone", "warning"),

@@ -117,7 +117,7 @@
   "addMarkdown": "Markdown",
   "showText": "Show {count:,} hidden lines",
   "foldText": "Hide {count:,} lines",
-  "foldedCode": "{line}  ·  {count} lines, collapsed",
+  "foldedCode": "{line}  ·  {count} lines",
   "copy": "Copy output",
   "copied": "Output copied.",
   "noClipboard": "No clipboard tool found.",

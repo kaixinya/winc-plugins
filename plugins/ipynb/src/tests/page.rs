@@ -186,7 +186,8 @@ fn a_long_code_cell_collapses_to_its_first_line_and_keeps_its_output() {
             "metadata": {},
             "nbformat_minor": 5,
             "cells": [
-                {"id": "x", "cell_type": "code", "metadata": {},
+                {"id": "x", "cell_type": "code",
+                    "metadata": {"jupyter": {"outputs_hidden": false}, "tags": ["keep"]},
                     "source": "def f(a, b):\n    return a + b\nprint(f(1, 2))",
                     "outputs": [{"output_type": "stream", "name": "stdout", "text": ["3\n"]}],
                     "execution_count": 1},
@@ -205,19 +206,46 @@ fn a_long_code_cell_collapses_to_its_first_line_and_keeps_its_output() {
     page.show(&mut env, 0, true, false, None).unwrap();
     assert!(page.menus["x"].1.contains(&"unfoldCode"));
     let roots = rec.last_render();
-    let cell = find(&roots, &page.name("x", "cell")).expect("the cell").to_string();
+    let cell = find(&roots, &page.name("x", "cell"))
+        .expect("the cell")
+        .to_string();
     assert!(!cell.contains("\"editable\":true"));
     assert!(cell.contains("def f(a, b):"));
-    assert!(cell.contains("3\\n"));
+    let output = find(&roots, &page.name("x", "out")).expect("the output row");
+    assert!(output.to_string().contains('3'));
 
-    // 点击收起的摘要行会重新展开并聚焦编辑器。
-    let folded = json!(page.name("x", "folded"));
-    page.activate(&mut env, &folded);
+    // 收起状态写入与 JupyterLab 通用的单元格 metadata，其他字段保持不变。
+    let folded_json = saved_json(&mut page);
+    let metadata = &folded_json["cells"][0]["metadata"];
+    assert_eq!(metadata["jupyter"]["source_hidden"], true);
+    assert_eq!(metadata["jupyter"]["outputs_hidden"], false);
+    assert_eq!(metadata["tags"], json!(["keep"]));
+
+    // 重新打开笔记本时保持收起。
+    let reopened_raw = saved_bytes(&mut page);
+    let mut reopened = super::fixtures::page(std::str::from_utf8(&reopened_raw).unwrap());
+    let (mut reopened_env, reopened_rec) = env_with(json!({}));
+    reopened
+        .show(&mut reopened_env, 0, true, false, None)
+        .unwrap();
+    assert!(reopened.menus["x"].1.contains(&"unfoldCode"));
+    assert!(find(&reopened_rec.last_render(), &reopened.name("x", "src")).is_none());
+
+    // 收起行的展开按钮会恢复编辑器，并清除收起标记。
+    let unfold = json!(page.name("x", "unfoldCode"));
+    page.event(&mut env, "winc/click", &json!({"id": unfold, "version": 2}));
     page.show(&mut env, 0, true, false, None).unwrap();
     assert!(page.menus["x"].1.contains(&"foldCode"));
     let roots = rec.last_render();
     let editor = find(&roots, &page.name("x", "src")).expect("the editor");
-    assert_eq!(editor["text"], "def f(a, b):\n    return a + b\nprint(f(1, 2))");
+    assert_eq!(
+        editor["text"],
+        "def f(a, b):\n    return a + b\nprint(f(1, 2))"
+    );
+    let opened = saved_json(&mut page);
+    let metadata = &opened["cells"][0]["metadata"];
+    assert!(metadata["jupyter"].get("source_hidden").is_none());
+    assert_eq!(metadata["jupyter"]["outputs_hidden"], false);
 }
 
 #[test]
