@@ -399,7 +399,8 @@ fn changing_a_folded_cells_type_clears_the_folded_flag() {
     page.show(&mut env, 0, true, false, None).unwrap();
     assert!(!page.menus["x"].1.contains(&"foldCode"));
     assert!(!page.menus["x"].1.contains(&"unfoldCode"));
-    let editor = find(&rec.last_render(), &page.name("x", "src")).expect("the editor");
+    let roots = rec.last_render();
+    let editor = find(&roots, &page.name("x", "src")).expect("the editor");
     assert_eq!(editor["text"], "a = 1\nb = 2");
     let saved = saved_json(&mut page);
     assert_eq!(saved["cells"][0]["cell_type"], "raw");
