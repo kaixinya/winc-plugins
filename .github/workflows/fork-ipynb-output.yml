@@ -32,3 +32,19 @@ jobs:
           name: winc-ipynb-windows-x64
           path: target/release/winc-ipynb.exe
           if-no-files-found: error
+
+  workspace:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      PDFIUM_RELEASE: chromium/8152
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test workspace
+        run: cargo test --workspace --no-fail-fast
