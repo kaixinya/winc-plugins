@@ -23,6 +23,8 @@
   "variables.more": "还有 {count} 项",
   "run": "▶",
   "all": "全部运行",
+  "runAbove": "运行上方全部",
+  "runBelow": "运行下方全部",
   "interrupt": "中断",
   "restart": "重启内核",
   "choose": "选择内核",

@@ -23,6 +23,8 @@
   "variables.more": "{count} more",
   "run": "▶",
   "all": "Run all",
+  "runAbove": "Run all above",
+  "runBelow": "Run all below",
   "interrupt": "Interrupt",
   "restart": "Restart kernel",
   "choose": "Choose kernel",
