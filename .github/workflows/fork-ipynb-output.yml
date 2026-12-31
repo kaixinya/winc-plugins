@@ -1,0 +1,34 @@
+name: Fork ipynb output
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [test/run-above-below]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy -p winc-ipynb --all-targets -- -D warnings
+      - name: Test
+        run: cargo test -p winc-ipynb
+      - name: Build release
+        run: cargo build --release -p winc-ipynb
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: winc-ipynb-windows-x64
+          path: target/release/winc-ipynb.exe
+          if-no-files-found: error

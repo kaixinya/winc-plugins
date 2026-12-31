@@ -821,7 +821,10 @@ impl Page {
         if self.book().cells[..index].iter().any(|c| c.kind == "code") {
             actions.push("runAbove");
         }
-        if self.book().cells[index + 1..].iter().any(|c| c.kind == "code") {
+        if self.book().cells[index + 1..]
+            .iter()
+            .any(|c| c.kind == "code")
+        {
             actions.push("runBelow");
         }
         if cell.kind == "code" {
