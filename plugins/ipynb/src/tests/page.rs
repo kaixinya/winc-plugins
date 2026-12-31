@@ -134,7 +134,8 @@ fn run_above_and_below_take_code_cells_on_that_side() {
                 {"id": "b", "cell_type": "code", "metadata": {}, "source": "B",
                     "outputs": [], "execution_count": null},
                 {"id": "c", "cell_type": "code", "metadata": {}, "source": "C",
-                    "outputs": [], "execution_count": null}
+                    "outputs": [], "execution_count": null},
+                {"id": "n", "cell_type": "markdown", "metadata": {}, "source": "N"}
             ]
         })
         .to_string(),
@@ -175,6 +176,54 @@ fn run_above_and_below_take_code_cells_on_that_side() {
     );
     page.pump(&mut env);
     assert_eq!(sent.borrow().code, ["A", "B", "C"]);
+    assert!(!page.has_queue());
+}
+
+#[test]
+fn running_across_cells_uses_the_text_in_the_editors() {
+    let mut page = page(
+        &json!({
+            "nbformat": 4,
+            "metadata": {},
+            "nbformat_minor": 5,
+            "cells": [
+                {"id": "a", "cell_type": "code", "metadata": {}, "source": "A",
+                    "outputs": [], "execution_count": null},
+                {"id": "b", "cell_type": "code", "metadata": {}, "source": "B",
+                    "outputs": [], "execution_count": null},
+                {"id": "c", "cell_type": "code", "metadata": {}, "source": "C",
+                    "outputs": [], "execution_count": null}
+            ]
+        })
+        .to_string(),
+    );
+    let (mut env, _) = env_with(json!({}));
+    let sent = running(&mut page);
+    page.show(&mut env, 0, true, false, None).unwrap();
+    let editor = page.name("b", "src");
+    page.event(
+        &mut env,
+        "winc/input",
+        &json!({"id": editor, "value": "B2", "version": 1}),
+    );
+    choose(&mut page, &mut env, "c", "runAbove", 2);
+    page.pump(&mut env);
+    assert_eq!(sent.borrow().code, ["A"]);
+    finish(
+        &mut page,
+        &mut env,
+        "run1",
+        json!({"status": "ok", "execution_count": 1}),
+    );
+    page.pump(&mut env);
+    assert_eq!(sent.borrow().code, ["A", "B2"]);
+    finish(
+        &mut page,
+        &mut env,
+        "run2",
+        json!({"status": "ok", "execution_count": 2}),
+    );
+    page.pump(&mut env);
     assert!(!page.has_queue());
 }
 
@@ -246,6 +295,181 @@ fn a_long_code_cell_collapses_to_its_first_line_and_keeps_its_output() {
     let metadata = &opened["cells"][0]["metadata"];
     assert!(metadata["jupyter"].get("source_hidden").is_none());
     assert_eq!(metadata["jupyter"]["outputs_hidden"], false);
+}
+
+#[test]
+fn a_folded_cell_runs_its_full_source_and_keeps_showing_the_output() {
+    let mut page = page(
+        &json!({
+            "nbformat": 4,
+            "metadata": {},
+            "nbformat_minor": 5,
+            "cells": [
+                {"id": "x", "cell_type": "code", "metadata": {},
+                    "source": "print(1)\nprint(2)", "outputs": [], "execution_count": null}
+            ]
+        })
+        .to_string(),
+    );
+    let (mut env, rec) = env_with(json!({}));
+    let sent = running(&mut page);
+    page.show(&mut env, 0, true, false, None).unwrap();
+    choose(&mut page, &mut env, "x", "foldCode", 1);
+    let run = json!(page.name("x", "run"));
+    page.event(&mut env, "winc/click", &json!({"id": run, "version": 2}));
+    page.pump(&mut env);
+    assert_eq!(sent.borrow().code, ["print(1)\nprint(2)"]);
+    stream(&mut page, &mut env, "run1", "stdout", "3\n");
+    finish(
+        &mut page,
+        &mut env,
+        "run1",
+        json!({"status": "ok", "execution_count": 1}),
+    );
+    page.pump(&mut env);
+    page.show(&mut env, 0, true, false, None).unwrap();
+    let roots = rec.last_render();
+    assert!(find(&roots, &page.name("x", "src")).is_none());
+    assert!(find(&roots, &page.name("x", "unfoldCode")).is_some());
+    let output = find(&roots, &page.name("x", "out")).expect("the output row");
+    assert!(output.to_string().contains('3'));
+    assert!(page.menus["x"].1.contains(&"unfoldCode"));
+
+    let unfold = json!(page.name("x", "unfoldCode"));
+    page.event(&mut env, "winc/click", &json!({"id": unfold, "version": 3}));
+    page.show(&mut env, 0, true, false, None).unwrap();
+    let editor = find(&rec.last_render(), &page.name("x", "src"))
+        .expect("the editor")
+        .clone();
+    assert_eq!(editor["text"], "print(1)\nprint(2)");
+}
+
+#[test]
+fn undoing_a_deletion_restores_a_folded_cell_collapsed() {
+    let mut page = page(
+        &json!({
+            "nbformat": 4,
+            "metadata": {},
+            "nbformat_minor": 5,
+            "cells": [
+                {"id": "x", "cell_type": "code", "metadata": {},
+                    "source": "a = 1\nb = 2", "outputs": [], "execution_count": null},
+                {"id": "y", "cell_type": "markdown", "metadata": {}, "source": "说明"}
+            ]
+        })
+        .to_string(),
+    );
+    let (mut env, rec) = env_with(json!({}));
+    page.show(&mut env, 0, true, false, None).unwrap();
+    choose(&mut page, &mut env, "x", "foldCode", 1);
+    choose(&mut page, &mut env, "x", "delete", 2);
+    assert!(page.book().cell("x").is_none());
+    page.event(&mut env, "winc/click", &json!({"id": "undo", "version": 3}));
+    page.show(&mut env, 0, true, false, None).unwrap();
+    let roots = rec.last_render();
+    assert!(find(&roots, &page.name("x", "src")).is_none());
+    assert!(find(&roots, &page.name("x", "unfoldCode")).is_some());
+    assert!(page.menus["x"].1.contains(&"unfoldCode"));
+    let saved = saved_json(&mut page);
+    assert_eq!(
+        saved["cells"][0]["metadata"]["jupyter"]["source_hidden"],
+        true
+    );
+}
+
+#[test]
+fn changing_a_folded_cells_type_clears_the_folded_flag() {
+    let mut page = page(
+        &json!({
+            "nbformat": 4,
+            "metadata": {},
+            "nbformat_minor": 5,
+            "cells": [
+                {"id": "x", "cell_type": "code", "metadata": {},
+                    "source": "a = 1\nb = 2", "outputs": [], "execution_count": null}
+            ]
+        })
+        .to_string(),
+    );
+    let (mut env, rec) = env_with(json!({}));
+    page.show(&mut env, 0, true, false, None).unwrap();
+    choose(&mut page, &mut env, "x", "foldCode", 1);
+    choose(&mut page, &mut env, "x", "toRaw", 2);
+    assert_eq!(page.book().cell("x").unwrap().kind, "raw");
+    page.show(&mut env, 0, true, false, None).unwrap();
+    assert!(!page.menus["x"].1.contains(&"foldCode"));
+    assert!(!page.menus["x"].1.contains(&"unfoldCode"));
+    let editor = find(&rec.last_render(), &page.name("x", "src")).expect("the editor");
+    assert_eq!(editor["text"], "a = 1\nb = 2");
+    let saved = saved_json(&mut page);
+    assert_eq!(saved["cells"][0]["cell_type"], "raw");
+    assert_eq!(saved["cells"][0]["metadata"], json!({}));
+}
+
+#[test]
+fn folding_writes_jupyter_metadata_and_unfolding_leaves_the_file_unchanged() {
+    let raw = json!({
+        "cells": [{
+            "cell_type": "code", "execution_count": null, "id": "x",
+            "metadata": {"tags": ["t"]}, "outputs": [],
+            "source": ["a = 1\n", "b = 2"]
+        }],
+        "metadata": {}, "nbformat": 4, "nbformat_minor": 5
+    })
+    .to_string();
+    let mut page = page(&raw);
+    let (mut env, _) = env_with(json!({}));
+    page.show(&mut env, 0, true, false, None).unwrap();
+    choose(&mut page, &mut env, "x", "foldCode", 1);
+    let folded = saved_json(&mut page);
+    assert_eq!(
+        folded["cells"][0]["metadata"]["jupyter"]["source_hidden"],
+        true
+    );
+    assert_eq!(folded["cells"][0]["metadata"]["tags"], json!(["t"]));
+
+    let unfold = json!(page.name("x", "unfoldCode"));
+    page.event(&mut env, "winc/click", &json!({"id": unfold, "version": 2}));
+    assert_eq!(saved_bytes(&mut page), raw.as_bytes());
+}
+
+#[test]
+fn a_single_line_cell_saved_as_folded_opens_collapsed_and_expands() {
+    let raw = json!({
+        "nbformat": 4,
+        "nbformat_minor": 5,
+        "metadata": {},
+        "cells": [
+            {"id": "x", "cell_type": "code",
+                "metadata": {"jupyter": {"source_hidden": true}},
+                "source": "x = 1", "outputs": [], "execution_count": null},
+            {"id": "y", "cell_type": "markdown", "metadata": {}, "source": "说明"}
+        ]
+    })
+    .to_string();
+    let mut page = page(&raw);
+    let (mut env, rec) = env_with(json!({}));
+    page.show(&mut env, 0, true, false, None).unwrap();
+    assert!(page.menus["x"].1.contains(&"unfoldCode"));
+    assert!(!page.menus["x"].1.contains(&"foldCode"));
+    let roots = rec.last_render();
+    assert!(find(&roots, &page.name("x", "src")).is_none());
+    let cell = find(&roots, &page.name("x", "cell"))
+        .expect("the cell")
+        .to_string();
+    assert!(cell.contains("x = 1"));
+
+    let unfold = json!(page.name("x", "unfoldCode"));
+    page.event(&mut env, "winc/click", &json!({"id": unfold, "version": 1}));
+    page.show(&mut env, 0, true, false, None).unwrap();
+    let roots = rec.last_render();
+    let editor = find(&roots, &page.name("x", "src")).expect("the editor");
+    assert_eq!(editor["text"], "x = 1");
+    // 单行代码不再显示收起选项；展开后空的 jupyter 对象也被移除。
+    assert!(!page.menus["x"].1.contains(&"foldCode"));
+    assert!(!page.menus["x"].1.contains(&"unfoldCode"));
+    let saved = saved_json(&mut page);
+    assert_eq!(saved["cells"][0]["metadata"], json!({}));
 }
 
 #[test]
