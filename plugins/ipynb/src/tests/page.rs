@@ -179,6 +179,48 @@ fn run_above_and_below_take_code_cells_on_that_side() {
 }
 
 #[test]
+fn a_long_code_cell_collapses_to_its_first_line_and_keeps_its_output() {
+    let mut page = page(
+        &json!({
+            "nbformat": 4,
+            "metadata": {},
+            "nbformat_minor": 5,
+            "cells": [
+                {"id": "x", "cell_type": "code", "metadata": {},
+                    "source": "def f(a, b):\n    return a + b\nprint(f(1, 2))",
+                    "outputs": [{"output_type": "stream", "name": "stdout", "text": ["3\n"]}],
+                    "execution_count": 1},
+                {"id": "y", "cell_type": "code", "metadata": {}, "source": "z = 1",
+                    "outputs": [], "execution_count": null}
+            ]
+        })
+        .to_string(),
+    );
+    let (mut env, rec) = env_with(json!({}));
+    page.show(&mut env, 0, true, false, None).unwrap();
+    assert!(page.menus["x"].1.contains(&"foldCode"));
+    assert!(!page.menus["y"].1.contains(&"foldCode"));
+
+    choose(&mut page, &mut env, "x", "foldCode", 1);
+    page.show(&mut env, 0, true, false, None).unwrap();
+    assert!(page.menus["x"].1.contains(&"unfoldCode"));
+    let roots = rec.last_render();
+    let cell = find(&roots, &page.name("x", "cell")).expect("the cell").to_string();
+    assert!(!cell.contains("\"editable\":true"));
+    assert!(cell.contains("def f(a, b):"));
+    assert!(cell.contains("3\\n"));
+
+    // 点击收起的摘要行会重新展开并聚焦编辑器。
+    let folded = json!(page.name("x", "folded"));
+    page.activate(&mut env, &folded);
+    page.show(&mut env, 0, true, false, None).unwrap();
+    assert!(page.menus["x"].1.contains(&"foldCode"));
+    let roots = rec.last_render();
+    let editor = find(&roots, &page.name("x", "src")).expect("the editor");
+    assert_eq!(editor["text"], "def f(a, b):\n    return a + b\nprint(f(1, 2))");
+}
+
+#[test]
 fn a_cancelled_queue_keeps_waiting_outputs_and_execution_counts() {
     for action in ["interrupt", "restart"] {
         let mut page = page(RAW);

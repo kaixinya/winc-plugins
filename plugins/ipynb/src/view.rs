@@ -770,6 +770,46 @@ impl Page {
         }
     }
 
+    /// 收起的代码单元格显示的一行：源码的首个非空行和总行数。
+    fn folded_label(&self, source: &str) -> String {
+        let count = thousands(source.lines().count().max(1));
+        let first = source
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or_default()
+            .trim();
+        let mut line = util::head(first, 100).to_owned();
+        if util::chars(first) > 100 {
+            line.push('…');
+        }
+        trf(
+            "foldedCode",
+            &[("line", &line), ("count", &count)],
+        )
+    }
+
+    /// 收起或展开代码单元格的源码；收起时保留输出，不可编辑的源码本就没有编辑器。
+    fn fold_code(&mut self, env: &mut Env, key: &str, folded: bool) {
+        let editable_code = self
+            .book()
+            .cell(key)
+            .is_some_and(|c| c.kind == "code" && editable("code", &c.source));
+        if editable_code {
+            if folded {
+                self.editors = self.editors.saturating_sub(1);
+            } else {
+                self.editors += 1;
+            }
+        }
+        if folded {
+            self.editing.remove(key);
+            self.folded.insert(key.to_owned());
+        } else {
+            self.folded.remove(key);
+        }
+        self.replace(env, key);
+    }
+
     pub fn replace(&mut self, env: &mut Env, key: &str) {
         let Some(cell) = self.book().cell(key) else {
             return;
@@ -827,6 +867,13 @@ impl Page {
             .any(|c| c.kind == "code")
         {
             actions.push("runBelow");
+        }
+        if cell.kind == "code" && (self.folded.contains(key) || cell.source.lines().count() > 1) {
+            actions.push(if self.folded.contains(key) {
+                "unfoldCode"
+            } else {
+                "foldCode"
+            });
         }
         if cell.kind == "code" {
             let has_outputs = self.live_has_outputs(key);
@@ -960,7 +1007,18 @@ impl Page {
         let mut card = boxed(Vec::new())
             .with("id", self.name(key, "cell"))
             .with("gap", 10);
-        let body = if !editable(&kind, &source) {
+        let body = if kind == "code" && self.folded.contains(key) {
+            let id = self.name(key, "folded");
+            self.actions
+                .insert(id.clone(), ("activate".to_owned(), key.to_owned()));
+            boxed(vec![
+                text(&self.folded_label(&source))
+                    .with("mono", true)
+                    .with("muted", true),
+            ])
+            .with("id", id)
+            .with("activate", true)
+        } else if !editable(&kind, &source) {
             boxed(vec![
                 text(tr("sourceLimit")).with("tone", "warning"),
                 text(&clip(&source, 2000)).with("mono", true),

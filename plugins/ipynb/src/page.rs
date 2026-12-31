@@ -334,6 +334,7 @@ pub struct Page {
     pub near_end: bool,
     pub visible: Visible,
     pub editing: HashSet<String>,
+    pub folded: HashSet<String>,
     pub groups: HashMap<String, i64>,
     pub expanded: HashSet<String>,
     pub removed: Vec<Removed>,
@@ -412,6 +413,7 @@ impl Page {
             near_end: false,
             visible: Visible::default(),
             editing: HashSet::new(),
+            folded: HashSet::new(),
             groups: HashMap::new(),
             expanded: HashSet::new(),
             removed: Vec::new(),
@@ -1189,6 +1191,7 @@ impl Page {
             self.forget_region(key);
             let _ = self.book_mut().set_kind(key, kind);
             self.editing.insert(key.to_owned());
+            self.folded.remove(key);
             let start = self.start;
             self.show_or_fail(env, start, false, Some(index));
         }
@@ -1317,6 +1320,10 @@ impl Page {
                     .collect();
                 self.run(env, &cells, false, true);
             }
+            "edit" if self.folded.contains(key) => {
+                self.fold_code(env, key, false);
+                self.go(key.to_owned(), true);
+            }
             "edit" | "preview" => {
                 if action == "edit" {
                     self.editing.insert(key.to_owned());
@@ -1328,6 +1335,7 @@ impl Page {
                     self.go(key.to_owned(), true);
                 }
             }
+            "foldCode" | "unfoldCode" => self.fold_code(env, key, action == "foldCode"),
             "copy" => {
                 let outputs: Vec<Value> = {
                     let Self { session, doc, .. } = self;
@@ -1405,6 +1413,7 @@ impl Page {
                     self.removed.push(Removed::Cell(index, Box::new(kept)));
                 }
                 self.editing.remove(key);
+                self.folded.remove(key);
                 self.groups.remove(key);
                 let start = self.start;
                 let last = self.book().cells.len().saturating_sub(1);

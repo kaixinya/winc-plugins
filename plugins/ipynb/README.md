@@ -38,9 +38,10 @@ notebook, or use **Open With** to switch between the notebook page and the text 
   A code cell is added at the end if needed.
 - The menu to the right of a cell adds, moves, converts or deletes cells, copies, collapses or
   clears output, and runs all code cells above it or from it downward. Running downward includes
-  the cell itself, as in Jupyter; running upward does not. Deleted cells and cleared outputs can be
-  restored from the menu or below the last cell. Changing the type asks first if it would remove
-  output or attachments.
+  the cell itself, as in Jupyter; running upward does not. A code cell with more than one line can
+  also be collapsed to its first line; its output stays visible and clicking the line expands it
+  again. Deleted cells and cleared outputs can be restored from the menu or below the last cell.
+  Changing the type asks first if it would remove output or attachments.
 - Outputs have a fixed height. The first output of a cell sets it, later runs of the same code keep
   it, and longer results scroll inside. Click the icon beside the output to expand or shrink it.
 - **Run all** shows every Markdown cell as a preview and skips cells that are already waiting. The queue stops when a cell fails and the page
