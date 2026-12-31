@@ -1303,6 +1303,20 @@ impl Page {
                     .unwrap_or_default();
                 self.run(env, &[(key.to_owned(), source)], false, false);
             }
+            "runAbove" | "runBelow" => {
+                // 和 Jupyter 一致：运行下方包含本格，运行上方不含。
+                let side = if action == "runAbove" {
+                    &self.book().cells[..index]
+                } else {
+                    &self.book().cells[index..]
+                };
+                let cells: Vec<(String, String)> = side
+                    .iter()
+                    .filter(|c| c.kind == "code")
+                    .map(|c| (c.key.clone(), c.source.clone()))
+                    .collect();
+                self.run(env, &cells, false, true);
+            }
             "edit" | "preview" => {
                 if action == "edit" {
                     self.editing.insert(key.to_owned());
