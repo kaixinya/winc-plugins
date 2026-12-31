@@ -819,6 +819,15 @@ impl Page {
         let Some(cell) = self.book().cell(key) else {
             return actions;
         };
+        if self.book().cells[..index].iter().any(|c| c.kind == "code") {
+            actions.push("runAbove");
+        }
+        if self.book().cells[index + 1..]
+            .iter()
+            .any(|c| c.kind == "code")
+        {
+            actions.push("runBelow");
+        }
         if cell.kind == "code" {
             let has_outputs = self.live_has_outputs(key);
             if has_outputs {
