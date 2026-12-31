@@ -121,6 +121,64 @@ fn a_failed_dependency_stops_the_queue_and_run_all_repeats_finished_cells() {
 }
 
 #[test]
+fn run_above_and_below_take_code_cells_on_that_side() {
+    let mut page = page(
+        &json!({
+            "nbformat": 4,
+            "metadata": {},
+            "nbformat_minor": 5,
+            "cells": [
+                {"id": "a", "cell_type": "code", "metadata": {}, "source": "A",
+                    "outputs": [], "execution_count": null},
+                {"id": "m", "cell_type": "markdown", "metadata": {}, "source": "M"},
+                {"id": "b", "cell_type": "code", "metadata": {}, "source": "B",
+                    "outputs": [], "execution_count": null},
+                {"id": "c", "cell_type": "code", "metadata": {}, "source": "C",
+                    "outputs": [], "execution_count": null}
+            ]
+        })
+        .to_string(),
+    );
+    let (mut env, _) = env_with(json!({}));
+    let sent = running(&mut page);
+    page.show(&mut env, 0, true, false, None).unwrap();
+    assert!(!page.menus["a"].1.contains(&"runAbove"));
+    assert!(!page.menus["c"].1.contains(&"runBelow"));
+
+    choose(&mut page, &mut env, "b", "runAbove", 1);
+    page.pump(&mut env);
+    assert_eq!(sent.borrow().code, ["A"]);
+    finish(
+        &mut page,
+        &mut env,
+        "run1",
+        json!({"status": "ok", "execution_count": 1}),
+    );
+    page.pump(&mut env);
+    assert!(!page.has_queue());
+
+    choose(&mut page, &mut env, "b", "runBelow", 2);
+    page.pump(&mut env);
+    assert_eq!(sent.borrow().code, ["A", "B"]);
+    finish(
+        &mut page,
+        &mut env,
+        "run2",
+        json!({"status": "ok", "execution_count": 2}),
+    );
+    page.pump(&mut env);
+    finish(
+        &mut page,
+        &mut env,
+        "run3",
+        json!({"status": "ok", "execution_count": 3}),
+    );
+    page.pump(&mut env);
+    assert_eq!(sent.borrow().code, ["A", "B", "C"]);
+    assert!(!page.has_queue());
+}
+
+#[test]
 fn a_cancelled_queue_keeps_waiting_outputs_and_execution_counts() {
     for action in ["interrupt", "restart"] {
         let mut page = page(RAW);
